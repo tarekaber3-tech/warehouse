@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نظام مراقبة المستودع</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0 }
+  body { font-family:sans-serif; background:#f0f2f5; min-height:100vh; padding:20px; color:#222 }
+  .container { max-width:480px; margin:0 auto }
+  h1 { font-size:20px; font-weight:600; margin-bottom:4px }
+  .sub { font-size:12px; color:#888; margin-bottom:20px }
+  .card { background:#fff; border-radius:16px; padding:20px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.07) }
+  .status-card { text-align:center; border:2.5px solid #1D9E75; transition:border-color .3s }
+  .status-card.open { border-color:#E24B4A }
+  .icon { font-size:52px; margin-bottom:10px }
+  .state { font-size:24px; font-weight:700; color:#1D9E75; transition:color .3s }
+  .state.open { color:#E24B4A }
+  .update { font-size:12px; color:#aaa; margin-top:6px }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px }
+  .stat { background:#f8f8f8; border-radius:10px; padding:14px; text-align:center }
+  .stat-l { font-size:11px; color:#888; margin-bottom:5px }
+  .stat-v { font-size:20px; font-weight:700 }
+  .log-title { font-size:14px; font-weight:600; margin-bottom:12px }
+  .row { display:flex; justify-content:space-between; align-items:center; padding:9px 0; border-bottom:1px solid #f0f0f0; font-size:13px }
+  .row:last-child { border:none }
+  .t { color:#bbb; font-size:12px }
+  .badge { font-size:11px; padding:3px 10px; border-radius:6px; font-weight:600 }
+  .warn { background:#FAEEDA; color:#633806 }
+  .safe { background:#EAF3DE; color:#27500A }
+  .info { background:#E6F1FB; color:#0C447C }
+  .online { display:flex; align-items:center; gap:6px; background:#EAF3DE; color:#27500A; padding:6px 14px; border-radius:10px; font-size:13px; font-weight:600 }
+  .offline { background:#FCEBEB; color:#791F1F }
+  .dot { width:8px; height:8px; border-radius:50%; background:#1D9E75 }
+  .dot.off { background:#E24B4A }
+  @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }
+  .pulse { animation:pulse 1.3s infinite }
+</style>
+</head>
+<body>
+<div class="container">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+    <div>
+      <h1>نظام مراقبة المستودع</h1>
+      <p class="sub">مباشر من أي مكان</p>
+    </div>
+    <div id="conn-badge" class="online offline">
+      <div class="dot off pulse" id="conn-dot"></div>
+      <span id="conn-text">غير متصل</span>
+    </div>
+  </div>
+
+  <div class="card status-card" id="status-card">
+    <div class="icon" id="icon">&#128274;</div>
+    <div class="state" id="state-text">جاري التحميل...</div>
+    <div class="update" id="update-time">—</div>
+  </div>
+
+  <div class="card">
+    <div class="grid">
+      <div class="stat">
+        <div class="stat-l">فتحات اليوم</div>
+        <div class="stat-v" id="count">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-l">آخر تحديث</div>
+        <div class="stat-v" style="font-size:13px" id="last-time">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-l">الحالة</div>
+        <div class="stat-v" style="font-size:13px" id="sys-state">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="log-title">سجل الأحداث</div>
+    <div id="log-container">
+      <div class="row"><span style="color:#ccc">لا توجد أحداث بعد</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt');
+const logs = [];
+
+client.on('connect', () => {
+  document.getElementById('conn-badge').className = 'online';
+  document.getElementById('conn-dot').className   = 'dot pulse';
+  document.getElementById('conn-text').textContent = 'متصل';
+  document.getElementById('sys-state').textContent = 'نشط';
+  client.subscribe('warehouse/door/status');
+  client.subscribe('warehouse/door/count');
+  client.subscribe('warehouse/door/log');
+});
+
+client.on('disconnect', () => {
+  document.getElementById('conn-badge').className = 'online offline';
+  document.getElementById('conn-dot').className   = 'dot off pulse';
+  document.getElementById('conn-text').textContent = 'غير متصل';
+});
+
+client.on('message', (topic, message) => {
+  const val = message.toString();
+  const now = new Date().toLocaleTimeString('ar');
+
+  if (topic === 'warehouse/door/status') {
+    const open = val === '1';
+    const card = document.getElementById('status-card');
+    const icon = document.getElementById('icon');
+    const txt  = document.getElementById('state-text');
+    card.className = 'card status-card' + (open ? ' open' : '');
+    icon.innerHTML = open ? '&#128275;' : '&#128274;';
+    txt.className  = 'state' + (open ? ' open' : '');
+    txt.textContent = open ? 'الباب مفتوح' : 'الباب مغلق';
+    document.getElementById('update-time').textContent = 'آخر تحديث: ' + now;
+    document.getElementById('last-time').textContent = now;
+  }
+
+  if (topic === 'warehouse/door/count') {
+    document.getElementById('count').textContent = val;
+  }
+
+  if (topic === 'warehouse/door/log') {
+    addLog(val, now);
+  }
+});
+
+function addLog(text, time) {
+  const type = text.includes('فُتح') ? 'warn' :
+               text.includes('أُغلق') ? 'safe' : 'info';
+  const label = type === 'warn' ? 'تنبيه' :
+                type === 'safe' ? 'آمن' : 'معلومة';
+  logs.unshift({ text, time, type, label });
+  if (logs.length > 8) logs.pop();
+  const container = document.getElementById('log-container');
+  container.innerHTML = logs.map(l =>
+    `<div class="row">
+      <span class="t">${l.time}</span>
+      <span>${l.text}</span>
+      <span class="badge ${l.type}">${l.label}</span>
+    </div>`
+  ).join('');
+}
+</script>
+</body>
+</html>
